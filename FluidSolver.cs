@@ -29,6 +29,22 @@ public struct Point(int x, int y)
 
 public class FluidSolver
 {
+    float Viscosity = 0.0001f;
+    float Diffusion = 0.00003f;
+    int CurlStrength = 30;
+
+    float VelocityDamping = 0.5f;
+    float DensityDamping = 0.5f;
+
+    const int DiffuseSteps = 5;
+    const int ProjectSteps = 20;
+
+    const int DefaultResolution = 100;
+    const int DefaultGridRatio = 4;
+
+    const int DefaultBrushAmount = 30;
+    const int DefaultBrushSize = 20;
+
     float SourceAmount = 0;
     Point SourcePos = new Point(0,0);
 
@@ -54,8 +70,9 @@ public class FluidSolver
     public float[] SourceSmall;
     public bool PenDown = false;
 
-    public FluidSolver(int resolution, int gridRatio = 4)
+    public FluidSolver(int resolution = DefaultResolution, int gridRatio = DefaultGridRatio)
     {
+
         N = resolution;
         GridRatio = gridRatio;
         NBig = N * GridRatio;
@@ -91,12 +108,9 @@ public class FluidSolver
 
     public void Solve(float delta)
     {
-        float visc = 0.0001f;
-        float diff = 0.00003f;
-
         ClearPreviousAndAddSources(delta);
-        VelocityStep(visc, delta);
-        DensityStep(diff, delta);
+        VelocityStep(Viscosity, delta);
+        DensityStep(Diffusion, delta);
     }
 
     public HashSet<Point> InBetweens(Point p1, Point p2)
@@ -128,7 +142,7 @@ public class FluidSolver
         return betweens;
     }
 
-    public void InsertSource(Point p, float amount = 10f, float size = 30)
+    public void InsertSource(Point p, float amount = DefaultBrushAmount, float size = DefaultBrushSize)
     {
         float sizeSmall = size / GridRatio; 
         float amountSmall = amount / (GridRatio / 2);
@@ -215,7 +229,7 @@ public class FluidSolver
 
         SetBoundary(BoundaryKind.Vertical, U, N);
         SetBoundary(BoundaryKind.Horizontal, V, N);
-        CalculateCurl(N, delta);
+        CalculateCurl(N, CurlStrength, delta);
 
         (U, UPrev) = (UPrev, U);
         Diffuse(BoundaryKind.Vertical, U, UPrev, visc, N, delta);
@@ -228,7 +242,7 @@ public class FluidSolver
         Advect(BoundaryKind.Horizontal, V, VPrev, UPrev, VPrev, N, delta);
         Project(N);
 
-        float damping = MathF.Exp(-0.5f * delta);
+        float damping = MathF.Exp(-VelocityDamping * delta);
 
         for (int i = 0; i < U.Length; i++)
         {
@@ -246,7 +260,7 @@ public class FluidSolver
         (DensityPrev, Density) = (Density, DensityPrev);
         AdvectDens(0, Density, DensityPrev, U, V, NBig, delta);
 
-        float damping = MathF.Exp(-0.5f * delta);
+        float damping = MathF.Exp(-DensityDamping * delta);
 
         for (int i = 0; i < Density.Length; i++)
         {
@@ -254,7 +268,7 @@ public class FluidSolver
         }
     }
 
-    public void Diffuse(BoundaryKind b, float[] ar, float[] arPrev, float diff, int n, float delta, float steps = 5)
+    public void Diffuse(BoundaryKind b, float[] ar, float[] arPrev, float diff, int n, float delta, float steps = DiffuseSteps)
     {
         arPrev.CopyTo(ar, 0);
         float a = delta * diff * n * n;
@@ -273,7 +287,7 @@ public class FluidSolver
         }
     }
 
-    public void DiffuseB(BoundaryKind b, float[] ar, float[] arPrev, float diff, int n, float delta, float steps = 5)
+    public void DiffuseB(BoundaryKind b, float[] ar, float[] arPrev, float diff, int n, float delta, float steps = DiffuseSteps)
     {
         arPrev.CopyTo(ar, 0);
         float a = delta * diff * n * n;
@@ -427,7 +441,7 @@ public class FluidSolver
         ar[IXB(n+1, n+1)] = 0.5f * (ar[IXB(n, n+1)] + ar[IXB(n+1, n)]);
     }
 
-    public void CalculateCurl(int n, float delta, float strength = 20)
+    public void CalculateCurl(int n, float strength, float delta)
     {
         for (int i = 1; i <= n; i++)
         {
@@ -451,7 +465,7 @@ public class FluidSolver
         }
     }
 
-    public void Project(int n, int steps = 20)
+    public void Project(int n, int steps = ProjectSteps)
     {
         float h = 1.0f / n;
         for (int i = 1; i <= n; i++)

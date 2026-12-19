@@ -11,7 +11,7 @@ public partial class FluidCanvas : Node2D
 
     public override void _Ready()
     {
-        solver = new(100);
+        solver = new();
         renderer = (FluidRenderer)FindChild("FluidRenderer");
         fpsCounter = (Label)FindChild("FpsCounter");
         renderer.Initialize(solver.StrideBig);
