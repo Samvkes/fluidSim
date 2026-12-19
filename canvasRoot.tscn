@@ -1,0 +1,80 @@
+[gd_scene format=3 uid="uid://bb6f8rgvcred0"]
+
+[ext_resource type="Script" uid="uid://ch3wchnvpu72l" path="res://FluidCanvas.cs" id="1_cknd2"]
+[ext_resource type="Script" uid="uid://b0dtjp512sr3q" path="res://FluidRenderer.cs" id="2_oupem"]
+[ext_resource type="Shader" uid="uid://duaurf7g0fuy1" path="res://canvasRoot.gdshader" id="3_oupem"]
+[ext_resource type="Shader" uid="uid://dfptp18ohpyen" path="res://FluidRenderer.gdshader" id="3_q2i8t"]
+
+[sub_resource type="Gradient" id="Gradient_q2i8t"]
+colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 1)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_oupem"]
+gradient = SubResource("Gradient_q2i8t")
+width = 5
+height = 5
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_cknd2"]
+shader = ExtResource("3_oupem")
+shader_parameter/field_size = Vector2(1300, 1300)
+shader_parameter/speed = 0.0
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_oupem"]
+shader = ExtResource("3_q2i8t")
+
+[sub_resource type="PlaceholderTexture2D" id="PlaceholderTexture2D_btqsq"]
+size = Vector2(400, 400)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_cknd2"]
+size = Vector2(400, 400)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_q2i8t"]
+bg_color = Color(0, 0, 0, 1)
+
+[node name="FluidCanvas" type="Node2D" unique_id=789200483]
+script = ExtResource("1_cknd2")
+
+[node name="GPUParticles2D" type="GPUParticles2D" parent="." unique_id=1216947124]
+visible = false
+z_index = 5
+position = Vector2(271, 35)
+amount = 4000
+texture = SubResource("GradientTexture2D_oupem")
+lifetime = 60.0
+explosiveness = 1.0
+visibility_rect = Rect2(0, 0, 1300, 1300)
+local_coords = true
+process_material = SubResource("ShaderMaterial_cknd2")
+
+[node name="FluidRenderer" type="Sprite2D" parent="." unique_id=288296927]
+material = SubResource("ShaderMaterial_oupem")
+position = Vector2(967.00006, 796)
+scale = Vector2(3.81, 3.81)
+texture = SubResource("PlaceholderTexture2D_btqsq")
+script = ExtResource("2_oupem")
+
+[node name="Area2D" type="Area2D" parent="FluidRenderer" unique_id=728167821]
+priority = 1
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="FluidRenderer/Area2D" unique_id=1622083835]
+shape = SubResource("RectangleShape2D_cknd2")
+metadata/_edit_lock_ = true
+
+[node name="FpsCounter" type="Label" parent="." unique_id=1678629534]
+offset_left = 16.0
+offset_top = 1.0
+offset_right = 287.0
+offset_bottom = 117.0
+theme_override_font_sizes/font_size = 50
+text = "test"
+
+[node name="Panel" type="Panel" parent="." unique_id=1615350365]
+z_index = -10
+custom_minimum_size = Vector2(3000, 3000)
+offset_right = 3000.0
+offset_bottom = 3000.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_q2i8t")
+metadata/_edit_lock_ = true
+
+[connection signal="mouse_entered" from="FluidRenderer/Area2D" to="." method="_on_area_2d_mouse_entered"]
+[connection signal="mouse_exited" from="FluidRenderer/Area2D" to="." method="_on_area_2d_mouse_exited"]

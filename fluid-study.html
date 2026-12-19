@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluid study · Fluid &amp; particles</title>
+<style>
+*{box-sizing:border-box} :root{color-scheme:dark;--bg:#0e0b13;--panel:#18151e;--line:#39333e;--text:#f2ecf2;--muted:#c0b3c1;--gold:#ffcf9f}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 "Inter",system-ui,sans-serif}
+.stage{height:100vh;height:100svh;min-height:320px;position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 38% 52%,#291225 0%,#180f20 42%,#0b0a10 100%)}
+canvas[hidden]{display:none}canvas{pointer-events:none;position:absolute;inset:0;width:100%;height:100%;display:block}
+#screen{touch-action:none;cursor:crosshair;pointer-events:auto}
+#glow{mix-blend-mode:screen;opacity:.55;filter:blur(8px)}
+#screen{mix-blend-mode:screen}
+h1,h2,h3{font-family:"Instrument Serif",Georgia,serif;font-weight:400;line-height:1.12}
+h1{font-size:clamp(23px,3vw,34px);letter-spacing:-.04em;margin:0;text-shadow:0 2px 6px #000}
+.signature{position:absolute;top:20px;left:22px;pointer-events:none}
+.toolbox{position:absolute;right:16px;top:14px;width:min(255px,calc(100% - 32px));font-size:13px;z-index:2}
+.toolbox summary{cursor:pointer;list-style-position:inside;margin-left:auto;width:max-content;background:#151219e8;border:1px solid var(--line);border-radius:5px;padding:5px 12px}
+.drawer{margin-top:5px;background:#17141bee;border:1px solid var(--line);border-radius:5px;padding:10px 12px}
+label,.buttons{display:flex;align-items:center;justify-content:space-between;gap:7px;margin:6px 0}
+button,select{font:inherit;background:#26202b;border:1px solid #554758;color:var(--text);border-radius:4px;padding:5px 7px;cursor:pointer}
+button:hover,select:hover{border-color:var(--gold)}button:disabled{opacity:.5;cursor:default}
+label input{min-width:40px;width:66px;accent-color:var(--gold)}output{font-variant-numeric:tabular-nums}
+.buttons{justify-content:flex-start;flex-wrap:wrap}.info{font-size:12px;color:var(--muted);margin:8px 0 0}
+.foot{position:absolute;bottom:15px;left:18px;right:18px;display:flex;align-items:center;justify-content:space-between;gap:12px;pointer-events:none;font-size:13px;text-shadow:0 1px 5px #000}
+.foot a{pointer-events:auto}.foot span,.foot a{background:#110e16b8;padding:3px 7px;border-radius:4px}
+a,summary{color:var(--gold)}:focus-visible{outline:2px solid #ffd3a6;outline-offset:3px}
+#guide{max-width:76ch;padding:38px 20px 70px;margin:auto} h2{font-size:38px;letter-spacing:-.035em;margin:0 0 14px}p{margin:8px 0 16px}
+#guide details{border-top:1px solid var(--line);margin:14px 0}#guide summary{cursor:pointer;font-size:19px;padding:12px 0}
+code,pre{color:#ffdcc3}pre{padding:16px;overflow:auto;background:var(--panel);border-radius:6px;font-size:14px}li{margin:9px 0}
+@media(max-height:520px){.drawer{max-height:calc(100svh - 90px);overflow:auto}}
+</style></head>
+<body><main><div class="stage" id="stage">
+<canvas id="glow" aria-hidden="true"></canvas>
+<canvas id="screen" aria-label="Fluid particles. Drag to pull the flow, or open Controls and press Stir."></canvas>
+<div class="signature"><h1>Fluid study</h1></div>
+<details class="toolbox"><summary>Controls</summary><div class="drawer">
+<label>View <select id="view"><option value="particles">Particles</option><option value="dye">Dye</option><option value="speed">Speed</option><option value="div">Divergence</option></select></label>
+<label>Particles <select id="population"><option value="16384">16,384</option><option value="65536">65,536</option><option value="131072" selected>131,072</option></select></label>
+<label>Pressure iterations <input id="iterations" type="range" min="0" max="60" value="24"><output id="count" for="iterations">24</output></label>
+<div class="buttons"><button id="pause">Pause</button><button id="step" disabled>Step once</button><button id="stir">Stir</button></div>
+<div class="buttons"><button id="reseed">Reset particles</button><button id="stop">Stop flow</button><button id="reset">Reset scene</button></div>
+<p class="info" id="legend"></p><p class="info" id="meter"></p>
+</div></details>
+<div class="foot"><span>Drag to pull the fluid</span><a href="#guide">How it works ↓</a></div>
+</div><section id="guide">
+<h2>Follow a particle</h2>
+<p>Drag a wide arc, then release. Follow a row of points as it bends around the end of your stroke. Its shape records where the particles have traveled. Its color tells you how fast they are moving now.</p>
+<details open><summary>Where the filaments come from</summary>
+<p>The fluid lives on a coarse grid. The particles have individual positions between grid cells. To move one, read the surrounding velocities, estimate a halfway position, then use the velocity there to advance it a full time step. Neighboring rows stretch and fold into fine strands. Where many particles land on the same pixel, their light adds up.</p>
+<pre><code>v₀  = velocity at the particle
+mid = position + ½ × dt × v₀
+v₁  = velocity at mid
+position += dt × v₁
+color = palette sampled at speed |v₁|</code></pre>
+<p>Try <b>Reset particles</b> while a vortex is spinning. A fresh sheet immediately winds around the existing current. <b>Stop flow</b> sets the velocities to zero and lets you start a stroke from still water. <b>Reset scene</b> restores the opening arrangement of vortices and folded rows.</p>
+</details>
+<details><summary>Check the fluid underneath</summary>
+<p>Open Controls, pause, choose <b>Divergence</b>, then press <b>Stir</b>. Bright patches show net inflow or outflow. <b>Step once</b> transports velocity and applies the pressure correction. The readout compares the root-mean-square divergence directly before and after that correction. Reset the scene and repeat with 0, 8 and 40 iterations to compare.</p>
+<p>The <b>Speed</b> view shows the velocity magnitude throughout the grid, even where there are no tracers. The <b>Dye</b> view shows a colored substance deposited during each stroke. To transport dye, follow the velocity backward from each destination cell and sample the old dye there.</p>
+</details>
+<details><summary>Rebuild it in six passes</summary>
+<ol>
+<li><b>Draw a scalar grid.</b> Use any language that can display an image. Begin with 32 × 18 numbers and one bright spot. Use one cell as your length unit and seconds as your time unit. Wrap coordinates at the edges.</li>
+<li><b>Move the spot.</b> Give every point velocity (2, 0) cells/s. With a half-second step, the spot should shift exactly one cell right. Implement <code>sample</code> and <code>advect</code> first. A half-cell shift should share the brightness between two cells. Always read the old grid and write a separate grid.</li>
+<li><b>Let velocity move itself.</b> Store horizontal flow on right faces and vertical flow on bottom faces. Sample both components at the face you are updating. Advect both from the same snapshot, then swap buffers. A uniform wind should survive this pass exactly.</li>
+<li><b>Balance the flow.</b> Write <code>divergence</code> and <code>project</code>. Put an impulse in the middle and compare the root-mean-square (RMS) divergence before and after. Try 0, 8, then 40 iterations from the same initial conditions. Zero should give identical numbers. The larger solves should reduce the imbalance.</li>
+<li><b>Make the current visible.</b> Use three copies of scalar transport for color. Deposit a small colored spot and push nearby faces in the direction of a drag. Add tracers with <code>position += dt × sampledVelocity</code>. Once tracers move correctly, put them in parallel rows and color each one by its speed. The midpoint step in this version gives tighter turns than a one-sample step.</li>
+<li><b>Port one pass to the GPU.</b> Represent a field as a texture or storage buffer. Run one output cell per shader invocation. Start with the one-cell translation test from pass 2. For a parallel pressure solve, use Jacobi sweeps with separate input and output buffers. This CPU version uses in-place updates, so compare residuals after convergence. Compare each new GPU pass to your CPU result before porting the next one.</li>
+</ol></details>
+<details><summary>Grid conventions and pressure math</summary>
+<p>Cell centers have integer coordinates, x grows right, and y grows down. At index (i, j), <code>u</code> is half a cell to the right of center and <code>v</code> is half a cell below. Pressure and dye sit at the center. All neighbors wrap, so a streak exiting the right side enters on the left. The source uses <code>index</code> for this boundary rule.</p>
+<pre><code>d = (u_here − u_left) + (v_here − v_above)
+target = (p_left + p_right + p_above + p_below − d) / 4
+p_here += 1.78 × (target − p_here)
+
+u_here -= p_right − p_here
+v_here -= p_below − p_here</code></pre>
+<p>Each line of the solve comes from asking for zero net outflow after correction. The divergence of a pressure gradient is the sum of neighboring pressures minus four times the center. Equate that expression to the measured outflow and rearrange for the center pressure. Each sweep uses the newest neighboring pressures as soon as they are available. The factor 1.78 carries each update a little past its target to spread the correction faster. This is successive over-relaxation (SOR). A finite iteration budget leaves a measurable residual.</p>
+<p>Here <code>p</code> is physical pressure scaled by the time step and inverse density, with unit cell spacing. The correction lines already include that scaling. Only pressure differences affect flow. The simulation uses a fixed 1/30 s step, first-order backtracing and a small dye fade. Repeated interpolation softens fine detail. The model omits explicit viscosity, solid walls and a free liquid surface.</p>
+</details>
+<details><summary>Read the implementation and its sources</summary>
+<p>Open this HTML file in a text editor. Start at <code>class Fluid</code> and read <code>step</code> first. The first script holds the solver and accepts plain numbers and arrays. Read <code>ParticleSheet.move</code> next for the forward midpoint step. The display code contains a WebGL point renderer and a Canvas fallback. Both consume identical positions and the same speed-to-color table. The code is an independent teaching implementation.</p>
+<ul>
+<li>For advection, read the density solver and look at figure 6. Work through the “one cell right” test before adding velocity transport. <a href="https://graphics.cs.cmu.edu/nsp/course/15-464/Spring11/papers/StamFluidforGames.pdf">Jos Stam, Real-Time Fluid Dynamics for Games</a></li>
+<li>For projection and the move to graphics hardware, read sections 38.2 and 38.3. Match each array pass here to a texture pass there. <a href="https://developer.nvidia.com/gpugems/gpugems/part-vi-beyond-triangles/chapter-38-fast-fluid-dynamics-simulation-gpu">Mark Harris, GPU Gems chapter 38</a></li>
+<li>See the author’s description of velocity coloring and three reference images. <a href="https://experiments.withgoogle.com/fluid-and-particles-in-webgl">George Corney, Fluid &amp; Particles in WebGL</a></li>
+<li>For the visual target, compare a long curved stroke, how long its eddies persist and how the particles reveal the flow. <a href="https://haxiomic.github.io/GPU-Fluid-Experiments/html5/">Original demo</a> · <a href="https://github.com/haxiomic/GPU-Fluid-Experiments">Haxiomic’s source</a></li>
+</ul></details></section>
+</main>
+<script>
+// PORTABLE SOLVER. All lengths are in grid cells; all speeds are cells/second.
+const wrap = (value, size) => value - size * Math.floor(value / size);
+class Fluid {
+  constructor(width, height) {
+    this.width = width;
+    this.height = height;
+    const field = () => new Float32Array(width * height);
+    this.u = field(); this.v = field();
+    this.nextU = field(); this.nextV = field();
+    this.dyes = [field(), field(), field()];
+    this.scratch = field();
+    this.div = field(); this.pressure = field();
+    this.before = 0; this.after = 0;
+  }
+
+  index(x, y) {
+    const w = this.width, h = this.height;
+    return ((y % h + h) % h) * w + ((x % w + w) % w);
+  }
+
+  // x and y are expressed in the sample lattice of this particular field.
+  sample(field, x, y) {
+    const i = Math.floor(x), j = Math.floor(y);
+    const fx = x - i, fy = y - j;
+    const w = this.width, h = this.height;
+    const left = wrap(i, w), top = wrap(j, h);
+    const right = left + 1 === w ? 0 : left + 1;
+    const bottom = top + 1 === h ? 0 : top + 1;
+    const a = field[top*w+left], b = field[top*w+right];
+    const c = field[bottom*w+left], d = field[bottom*w+right];
+    return (1 - fy) * (a + fx * (b - a)) + fy * (c + fx * (d - c));
+  }
+
+  advect(source, dest, offsetX, offsetY, dt, retention = 1) {
+    for (let j = 0; j < this.height; j++) {
+      for (let i = 0; i < this.width; i++) {
+        const x = i + offsetX, y = j + offsetY;
+        const vx = this.sample(this.u, x - 0.5, y);
+        const vy = this.sample(this.v, x, y - 0.5);
+        // Trace in world space, then subtract the source's lattice offset.
+        dest[j * this.width + i] = retention * this.sample(source, i - dt * vx, j - dt * vy);
+      }
+    }
+  }
+
+  divergence() {
+    let squares = 0;
+    for (let j = 0; j < this.height; j++) {
+      for (let i = 0; i < this.width; i++) {
+        const k = j * this.width + i;
+        const d = this.u[k] - this.u[this.index(i - 1, j)]
+                + this.v[k] - this.v[this.index(i, j - 1)];
+        this.div[k] = d;
+        squares += d * d;
+      }
+    }
+    return Math.sqrt(squares / this.div.length);
+  }
+
+  project(iterations) {
+    this.before = this.divergence();
+    this.pressure.fill(0);
+    for (let sweep = 0; sweep < iterations; sweep++) {
+      const p = this.pressure;
+      for (let j = 0; j < this.height; j++) {
+        for (let i = 0; i < this.width; i++) {
+          const k = j * this.width + i;
+          const neighbors = p[this.index(i - 1, j)] + p[this.index(i + 1, j)]
+                          + p[this.index(i, j - 1)] + p[this.index(i, j + 1)];
+          const target = (neighbors - this.div[k]) / 4;
+          p[k] += 1.78 * (target - p[k]);
+        }
+      }
+    }
+    const p = this.pressure;
+    for (let j = 0; j < this.height; j++) {
+      for (let i = 0; i < this.width; i++) {
+        const k = j * this.width + i;
+        this.u[k] -= p[this.index(i + 1, j)] - p[k];
+        this.v[k] -= p[this.index(i, j + 1)] - p[k];
+      }
+    }
+    this.after = this.divergence();
+  }
+
+  step(dt, iterations) {
+    this.advect(this.u, this.nextU, 0.5, 0, dt);
+    this.advect(this.v, this.nextV, 0, 0.5, dt);
+    [this.u, this.nextU] = [this.nextU, this.u];
+    [this.v, this.nextV] = [this.nextV, this.v];
+    this.project(iterations);
+    for (let c = 0; c < this.dyes.length; c++) {
+      this.advect(this.dyes[c], this.scratch, 0, 0, dt, Math.exp(-0.02 * dt));
+      [this.dyes[c], this.scratch] = [this.scratch, this.dyes[c]];
+    }
+  }
+
+  splat(x, y, impulseX, impulseY, rgb, radius = 2.3) {
+    const reach = Math.ceil(3 * radius);
+    const weight = (dx, dy) => Math.exp(-(dx * dx + dy * dy) / (2 * radius * radius));
+    for (let j = Math.floor(y) - reach; j <= Math.floor(y) + reach; j++) {
+      for (let i = Math.floor(x) - reach; i <= Math.floor(x) + reach; i++) {
+        const dx = i - x, dy = j - y, k = this.index(i, j);
+        this.u[k] += impulseX * weight(dx + 0.5, dy);
+        this.v[k] += impulseY * weight(dx, dy + 0.5);
+        const w = weight(dx, dy);
+        for (let c = 0; c < 3; c++) this.dyes[c][k] += w * rgb[c];
+      }
+    }
+  }
+}
+</script>
+<script>
+// PARTICLES. Values in each triple are grid x, grid y and last sampled speed.
+const vortices = [
+  [0.31, 0.51, 0.30,  1.0], [0.62, 0.44, 0.25, -1.35],
+  [0.74, 0.73, 0.19,  1.2], [0.45, 0.80, 0.14, -1.2],
+  [0.50, 0.24, 0.15,  1.2], [0.12, 0.73, 0.18, -0.8]
+];
+
+function startingFlow(fluid) {
+  const {width:w, height:h} = fluid;
+  const scale = Math.min(w, h);
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      const k = i + w * j;
+      for (const [cx, cy, radius, spin] of vortices) {
+        const dx = i - cx * w, dy = j - cy * h, rr = (radius * scale) ** 2;
+        const rate = 3.25 * spin;
+        fluid.u[k] -= dy * rate * Math.exp(-((dx + 0.5) ** 2 + dy * dy) / rr);
+        fluid.v[k] += dx * rate * Math.exp(-(dx * dx + (dy + 0.5) ** 2) / rr);
+      }
+      // A thin band of passive dye also makes the diagnostic dye view legible.
+      const offset = (j / h - 0.52 - 0.15 * Math.sin(i / w * 2 * Math.PI)) * h;
+      const ink = Math.exp(-offset * offset / 18);
+      fluid.dyes[0][k] = ink; fluid.dyes[1][k] = 0.27 * ink; fluid.dyes[2][k] = 0.45 * ink;
+    }
+  }
+}
+
+class ParticleSheet {
+  constructor(count, fluid, folded) {
+    this.data = new Float32Array(3 * count);
+    const {width:w, height:h} = fluid;
+    const rows = count === 16384 ? 64 : 128, columns = count / rows;
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < columns; col++) {
+        const k = 3 * (row * columns + col);
+        let x = w * ((col + 0.5) / columns);
+        const rowPhase = (row + 0.5) / rows;
+        const t = rowPhase + 0.017 * Math.sin(rowPhase * 12 * Math.PI);
+        let y = h * (0.50 + 0.60 * (t - 0.5));
+        if (folded) {
+          // A repeatable opening pose. Subsequent motion always uses the solver.
+          y += h * (0.105 * Math.sin(x / w * 6.28 + 1.8 * t) + 0.014 * Math.sin(24 * t));
+          for (const [cx, cy, radius, spin] of vortices) {
+            const dx = x - cx * w, dy = y - cy * h, r = radius * Math.min(w, h);
+            const angle = 5.2 * spin * Math.exp(-(dx * dx + dy * dy) / (r * r));
+            x = cx * w + dx * Math.cos(angle) - dy * Math.sin(angle);
+            y = cy * h + dx * Math.sin(angle) + dy * Math.cos(angle);
+          }
+        }
+        this.data[k] = wrap(x, w); this.data[k + 1] = wrap(y, h);
+      }
+    }
+    this.move(fluid, 0);
+  }
+
+  move(fluid, dt) {
+    const data = this.data;
+    for (let k = 0; k < data.length; k += 3) {
+      const x = data[k], y = data[k + 1];
+      const midX = x + 0.5 * dt * fluid.sample(fluid.u, x - 0.5, y);
+      const midY = y + 0.5 * dt * fluid.sample(fluid.v, x, y - 0.5);
+      const u = fluid.sample(fluid.u, midX - 0.5, midY);
+      const v = fluid.sample(fluid.v, midX, midY - 0.5);
+      data[k] = wrap(x + dt * u, fluid.width);
+      data[k + 1] = wrap(y + dt * v, fluid.height);
+      data[k + 2] = Math.sqrt(u * u + v * v);
+    }
+  }
+}
+
+// RENDERING. A shared lookup table makes both backends use the same palette.
+const speedColors = [[43,15,53],[125,40,101],[230,60,101],[255,104,69],
+                     [255,179,93],[255,217,178],[100,173,255],[42,136,255],[84,222,255]];
+const ramp = new Uint8Array(256 * 4);
+for (let i = 0; i < 256; i++) {
+  const pos = i / 255 * (speedColors.length - 1);
+  const a = Math.min(Math.floor(pos), speedColors.length - 2), f = pos - a;
+  for (let c = 0; c < 3; c++) ramp[4*i+c] = speedColors[a][c] * (1-f) + speedColors[a+1][c] * f;
+  ramp[4*i+3] = 255;
+}
+
+function gpuPainter(canvas) {
+  const gl = canvas.getContext("webgl", {alpha:false, antialias:false, depth:false, stencil:false});
+  if (!gl) return null;
+  const program = gl.createProgram();
+  function attach(type, source) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source); gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(program, shader); gl.deleteShader(shader);
+  }
+  attach(gl.VERTEX_SHADER, `
+    attribute vec3 particle;
+    uniform vec2 domain;
+    uniform float diameter, speedRange;
+    varying float speed;
+    void main() {
+      vec2 uv = particle.xy / domain;
+      gl_Position = vec4(uv.x*2.0-1.0, 1.0-uv.y*2.0, 0.0, 1.0);
+      gl_PointSize = diameter;
+      speed = clamp(particle.z / speedRange, 0.0, 1.0);
+    }`);
+  attach(gl.FRAGMENT_SHADER, `
+    precision mediump float;
+    uniform sampler2D palette;
+    uniform float exposure;
+    varying float speed;
+    void main() {
+      float light = max(0.0, 1.0 - length(2.0 * gl_PointCoord - 1.0));
+      gl_FragColor = vec4(texture2D(palette, vec2(speed, 0.5)).rgb * light * exposure, 1.0);
+    }`);
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  const points = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, points);
+  const attr = gl.getAttribLocation(program, "particle");
+  gl.enableVertexAttribArray(attr); gl.vertexAttribPointer(attr, 3, gl.FLOAT, false, 0, 0);
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, ramp);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  const loc = name => gl.getUniformLocation(program, name);
+  const domain = loc("domain"), diameter = loc("diameter"), exposure = loc("exposure"), speedRange = loc("speedRange");
+  return function paint(data, fluid, range, gain) {
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.uniform2f(domain, fluid.width, fluid.height);
+    gl.uniform1f(diameter, 2.0); gl.uniform1f(exposure, gain);
+    gl.uniform1f(speedRange, range);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+    gl.drawArrays(gl.POINTS, 0, data.length / 3);
+  };
+}
+
+function canvasPainter(canvas) {
+  const ctx = canvas.getContext("2d", {alpha:false});
+  const opaqueBlack = new Uint32Array(Uint8Array.of(0,0,0,255).buffer)[0];
+  let frame;
+  return function paint(data, fluid, range, gain) {
+    const w = canvas.width, h = canvas.height;
+    if (!frame || frame.width !== w || frame.height !== h) frame = ctx.createImageData(w, h);
+    const rgba = frame.data;
+    // Black (opaque) is neutral for the screen blend with the stage background.
+    new Uint32Array(rgba.buffer).fill(opaqueBlack);
+    const sx = w / fluid.width, sy = h / fluid.height;
+    function add(offset, weight, color) {
+      for (let c = 0; c < 3; c++) rgba[offset+c] += ramp[color+c] * weight * gain;
+    }
+    for (let k = 0; k < data.length; k += 3) {
+      const px = data[k] * sx, py = data[k+1] * sy;
+      const x = Math.min(w-1, Math.floor(px)), y = Math.min(h-1, Math.floor(py));
+      const fx = px-x, fy = py-y, color = 4 * Math.min(255, Math.floor(data[k+2] / range * 255));
+      const offset = 4 * (y*w+x);
+      add(offset, (1-fx)*(1-fy), color);
+      if (x+1 < w) add(offset+4, fx*(1-fy), color);
+      if (y+1 < h) {
+        add(offset+4*w, (1-fx)*fy, color);
+        if (x+1 < w) add(offset+4*w+4, fx*fy, color);
+      }
+    }
+    ctx.putImageData(frame, 0, 0);
+  };
+}
+</script>
+<script>
+// INPUT AND CLOCK. The fluid solver and ParticleSheet have no browser dependencies.
+const byId = id => document.getElementById(id);
+const canvas = byId("screen"), ctx = canvas.getContext("2d", {alpha:false});
+const glow = byId("glow"), soft = glow.getContext("2d");
+const bitmap = document.createElement("canvas");
+const diagnostic = document.createElement("canvas"), pixels = diagnostic.getContext("2d");
+let surface = bitmap, paint;
+function useCanvas() {
+  surface = document.createElement("canvas");
+  surface.width = canvas.width; surface.height = canvas.height;
+  paint = canvasPainter(surface);
+}
+try { paint = gpuPainter(bitmap); } catch { paint = null; }
+if (!paint) useCanvas();
+bitmap.addEventListener("webglcontextlost", event => { event.preventDefault(); useCanvas(); draw(); });
+
+const DT = 1/30;
+const inks = [[1,.25,.13],[.16,.5,1],[1,.08,.42],[.94,.61,.12]];
+let fluid, sheet, diagnosticFrame, stroke = 0, pointer = null, debt = 0, lastTime, measured = false;
+let paused = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function resetScene() {
+  const box = canvas.getBoundingClientRect();
+  const aspect = Math.max(0.35, Math.min(3.2, box.width / box.height));
+  const w = Math.round(140 * Math.sqrt(aspect)), h = Math.round(140 / Math.sqrt(aspect));
+  fluid = new Fluid(w, h);
+  startingFlow(fluid); fluid.divergence();
+  sheet = new ParticleSheet(Number(byId("population").value), fluid, true);
+  diagnostic.width = w; diagnostic.height = h; diagnosticFrame = pixels.createImageData(w, h);
+  stroke = 0; pointer = null; measured = false; debt = 0; lastTime = undefined;
+  draw();
+}
+
+function resize() {
+  const box = canvas.getBoundingClientRect();
+  // Limit the pixel workload while keeping particles fine on large displays.
+  const scale = Math.min(window.devicePixelRatio || 1, 1500/Math.max(1,box.width), 1080/Math.max(1,box.height));
+  canvas.width = surface.width = Math.max(1,Math.round(box.width * scale));
+  canvas.height = surface.height = Math.max(1,Math.round(box.height * scale));
+  glow.width = Math.max(1,Math.round(canvas.width/5));
+  glow.height = Math.max(1,Math.round(canvas.height/5));
+  if (fluid) draw();
+}
+
+function advance() {
+  fluid.step(DT, Number(byId("iterations").value));
+  sheet.move(fluid, DT);
+  measured = true;
+}
+
+function drawField(view) {
+  const rgba = diagnosticFrame.data, w = fluid.width;
+  for (let k = 0; k < fluid.div.length; k++) {
+    const off = 4*k;
+    if (view === "dye") {
+      for (let c = 0; c < 3; c++) rgba[off+c] = 255 * (1-Math.exp(-1.6*fluid.dyes[c][k]));
+    } else if (view === "speed") {
+      const i = k % w, j = Math.floor(k / w);
+      const u = (fluid.u[k] + fluid.u[fluid.index(i-1,j)]) / 2;
+      const v = (fluid.v[k] + fluid.v[fluid.index(i,j-1)]) / 2;
+      const speed = 1 - Math.exp(-Math.hypot(u,v)/25);
+      rgba[off] = 105*speed; rgba[off+1] = 213*speed; rgba[off+2] = 255*speed;
+    } else {
+      const d = fluid.div[k], intensity = 1-Math.exp(-Math.abs(d)*2);
+      rgba[off] = intensity*(d>0?245:50); rgba[off+1] = intensity*(d>0?112:190);
+      rgba[off+2] = intensity*(d>0?47:224);
+    }
+    rgba[off+3] = 255;
+  }
+  pixels.putImageData(diagnosticFrame,0,0);
+  ctx.drawImage(diagnostic,0,0,canvas.width,canvas.height);
+}
+
+function draw() {
+  const view = byId("view").value;
+  glow.hidden = view !== "particles";
+  if (view === "particles") {
+    const range = 0.52 * Math.min(fluid.width, fluid.height);
+    const density = Math.sqrt(canvas.width * canvas.height / (sheet.data.length / 3));
+    const gain = Math.max(0.55, Math.min(2.6, 0.50 * density));
+    paint(sheet.data, fluid, range, gain);
+    ctx.drawImage(surface,0,0);
+    // Downsampling and blurring the actual particle image gives bright folds a halo.
+    soft.drawImage(canvas,0,0,glow.width,glow.height);
+  } else drawField(view);
+  byId("legend").textContent = {particles:"Particle speed · plum → gold → electric blue",speed:"Brighter blue = faster flow",
+    div:"Orange = net outflow · cyan = net inflow",dye:"RGB dye concentration"}[view];
+  byId("meter").textContent = measured
+    ? 'RMS divergence  '+fluid.before.toFixed(3)+' → '+fluid.after.toFixed(3)+' /s'
+    : "Advance one step to measure divergence.";
+}
+
+function point(event) {
+  const box = canvas.getBoundingClientRect();
+  return {x:(event.clientX-box.left)*fluid.width/box.width, y:(event.clientY-box.top)*fluid.height/box.height};
+}
+function inputChanged() {
+  measured = false; fluid.divergence(); sheet.move(fluid,0);
+  draw();
+}
+canvas.onpointerdown = event => {
+  if (pointer || event.button !== 0) return;
+  canvas.setPointerCapture(event.pointerId);
+  pointer = {...point(event), id:event.pointerId, color:inks[stroke++ % inks.length]};
+};
+canvas.onpointermove = event => {
+  if (!pointer || event.pointerId !== pointer.id) return;
+  const p = point(event), dx = p.x-pointer.x, dy = p.y-pointer.y;
+  const distance = Math.hypot(dx,dy);
+  if (!distance) return;
+  const radius = Math.max(2, 0.037*Math.min(fluid.width,fluid.height));
+  const pieces = Math.max(1,Math.ceil(distance / (radius*0.65)));
+  const ink = pointer.color.map(c => c*0.15*distance/pieces);
+  for (let n = 1; n <= pieces; n++) {
+    fluid.splat(pointer.x+dx*n/pieces, pointer.y+dy*n/pieces, 5*dx/pieces, 5*dy/pieces, ink, radius);
+  }
+  Object.assign(pointer,p);
+  // Running input is displayed on the next step, independently of event frequency.
+  if (paused) inputChanged();
+};
+function release(event) { if (pointer?.id === event.pointerId) pointer = null; }
+canvas.onlostpointercapture = canvas.onpointercancel = canvas.onpointerup = release;
+byId("stir").onclick = () => {
+  const angle = 2.4*stroke, w = fluid.width, h = fluid.height;
+  fluid.splat(w*(.48+.1*Math.sin(angle)),h*(.5+.09*Math.sin(2*angle)),
+              85*Math.cos(angle),85*Math.sin(angle),inks[stroke++%inks.length],.04*Math.min(w,h));
+  inputChanged();
+};
+function reseed() {
+  sheet = new ParticleSheet(Number(byId("population").value),fluid,false);
+  draw();
+}
+byId("reseed").onclick = byId("population").onchange = reseed;
+byId("stop").onclick = () => { fluid.u.fill(0); fluid.v.fill(0); inputChanged(); };
+byId("reset").onclick = resetScene;
+function updateControls() {
+  byId("pause").textContent = paused ? "Resume" : "Pause";
+  byId("step").disabled = !paused;
+}
+byId("pause").onclick = () => { paused = !paused; debt = 0; lastTime = undefined; updateControls(); };
+byId("step").onclick = () => { advance(); draw(); };
+byId("view").onchange = draw;
+byId("iterations").oninput = () => { byId("count").value = byId("iterations").value; };
+let onScreen = true;
+new IntersectionObserver(entries => {
+  onScreen = entries[0].isIntersecting; lastTime = undefined; debt = 0;
+}).observe(byId("stage"));
+function tick(now) {
+  const elapsed = lastTime === undefined ? 0 : (now-lastTime)/1000;
+  lastTime = now;
+  if (!paused && onScreen && !document.hidden) {
+    debt = Math.min(debt+elapsed, 2*DT);
+    let changed = false;
+    while (debt >= DT) { advance(); debt -= DT; changed = true; }
+    if (changed) draw();
+  }
+  requestAnimationFrame(tick);
+}
+window.addEventListener("resize",resize);
+resize(); resetScene(); updateControls(); requestAnimationFrame(tick);
+</script>
+</body></html>
