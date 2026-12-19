@@ -1,5 +1,5 @@
-using Godot;
 using System;
+using System.Runtime.InteropServices;
 
 namespace FluidTest;
 
@@ -15,12 +15,12 @@ public partial class FluidRenderer : Sprite2D
     {
         _size = size;
 
-        _buffer = new byte[size * size * sizeof(float)];
+        _buffer = new byte[size * size * (sizeof(float) * 4)];
 
         _image = Image.CreateFromData(
             size, size,
             false,
-            Image.Format.Rf,
+            Image.Format.Rgbaf,
             _buffer
         );
 
@@ -30,18 +30,20 @@ public partial class FluidRenderer : Sprite2D
         TextureFilter = TextureFilterEnum.Linear;
     }
 
-    public void Render(float[] density)
+    public void Render(V4[] dye)
     {
-        Buffer.BlockCopy(
-            density, 0,
-            _buffer, 0,
-            _buffer.Length
-        );
+        MemoryMarshal.AsBytes(dye.AsSpan()).CopyTo(_buffer);
+
+        // Buffer.BlockCopy(
+        //     dye, 0,
+        //     _buffer, 0,
+        //     _buffer.Length
+        // );
 
         _image.SetData(
             _size, _size,
             false,
-            Image.Format.Rf,
+            Image.Format.Rgbaf,
             _buffer
         );
 

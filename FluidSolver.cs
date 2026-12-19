@@ -1,8 +1,11 @@
+global using V2 = System.Numerics.Vector2;
+global using V3 = System.Numerics.Vector3;
+global using V4 = System.Numerics.Vector4;
+global using GV2 = Godot.Vector2;
+global using Godot;
+
 using System;
 using System.Numerics;
-using Godot;
-using V2 = System.Numerics.Vector2;
-using GV2 = Godot.Vector2;
 using System.ComponentModel;
 using System.Collections.Generic;
 
@@ -34,7 +37,7 @@ public class FluidSolver
     int CurlStrength = 30;
 
     float VelocityDamping = 0.5f;
-    float DensityDamping = 0.5f;
+    float DensityDamping = 0.1f;
 
     const int DiffuseSteps = 5;
     const int ProjectSteps = 20;
@@ -42,8 +45,9 @@ public class FluidSolver
     const int DefaultResolution = 100;
     const int DefaultGridRatio = 4;
 
-    const int DefaultBrushAmount = 30;
-    const int DefaultBrushSize = 20;
+    const float DefaultDensityAmount = 40;
+    const float DefaultVelocityAmount = 30;
+    const float DefaultBrushSize = 20;
 
     float SourceAmount = 0;
     Point SourcePos = new Point(0,0);
@@ -55,8 +59,8 @@ public class FluidSolver
     public readonly int NBig;
     public readonly int StrideBig;
 
-    public float[] Density;
-    public float[] DensityPrev;
+    public V4[] Dye;
+    public V4[] DyePrev;
 
     public float[] U;
     public float[] V;
@@ -66,8 +70,10 @@ public class FluidSolver
 
     public float[] Curl;
 
-    public float[] Source;
-    public float[] SourceSmall;
+    // public float[] Source;
+    // public float[] SourceSmall;
+    public V4[] DyeSource;
+    public float[] VelocitySource;
     public bool PenDown = false;
 
     public FluidSolver(int resolution = DefaultResolution, int gridRatio = DefaultGridRatio)
@@ -83,8 +89,8 @@ public class FluidSolver
         int size = Stride * Stride;
         int sizeBig = StrideBig * StrideBig;
 
-        Density = new float[sizeBig];
-        DensityPrev = new float[sizeBig];
+        Dye = new V4[sizeBig];
+        DyePrev = new V4[sizeBig];
 
         U = new float[size];
         V = new float[size];
@@ -94,16 +100,17 @@ public class FluidSolver
 
         Curl = new float[size];
 
-        Source = new float[sizeBig]; 
-        Array.Clear(Source); 
-        SourceSmall = new float[size];
-        Array.Clear(SourceSmall);
+        DyeSource = new V4[sizeBig]; 
+        Array.Clear(DyeSource); 
+
+        VelocitySource = new float[size];
+        Array.Clear(VelocitySource);
     }
 
-    public int IX(int x, int y)
+    public int IXV(int x, int y)
         => x + y * Stride;
 
-    public int IXB(int x, int y)
+    public int IXD(int x, int y)
         => x + y * StrideBig;
 
     public void Solve(float delta)
@@ -142,10 +149,9 @@ public class FluidSolver
         return betweens;
     }
 
-    public void InsertSource(Point p, float amount = DefaultBrushAmount, float size = DefaultBrushSize)
+    public void InsertSource(Point p, V3 dye, float densityAmount = DefaultDensityAmount, float velocityAmount = DefaultVelocityAmount, float size = DefaultBrushSize)
     {
         float sizeSmall = size / GridRatio; 
-        float amountSmall = amount / (GridRatio / 2);
         GD.Print(p.X + " " + p.Y);
         Point LastSourcePos = PenDown ? SourcePos : p;
         SourcePos = p;
@@ -168,8 +174,9 @@ public class FluidSolver
                     float d = b.Dist(i, j);
                     if (d <= size)
                     {
-                        int k = IXB(i, j);
-                        Source[k] = MathF.Max(Source[k], amount * (1f - d / size));
+                        int k = IXD(i, j);
+                        float realDens = MathF.Max(DyeSource[k].W, densityAmount * (1f - d / size));
+                        DyeSource[k] = new V4(dye * realDens, realDens);
                     }
                 }
             }
@@ -177,7 +184,6 @@ public class FluidSolver
         HashSet<Point> betweensSmall = [];
         betweensSmall = InBetweens(LastSourcePosSmall, SourcePosSmall);
         betweensSmall.Add(SourcePosSmall);
-        // SourceAmount = amount * (GridRatio * GridRatio);
         foreach (Point b in betweensSmall)
         {
             int r = (int)MathF.Ceiling(sizeSmall);
@@ -190,8 +196,8 @@ public class FluidSolver
                     float d = b.Dist(i, j);
                     if (d <= sizeSmall)
                     {
-                        int k = IX(i,j);
-                        SourceSmall[k] = MathF.Max(SourceSmall[k], amountSmall * (1f - (d / sizeSmall)));
+                        int k = IXV(i,j);
+                        VelocitySource[k] = MathF.Max(VelocitySource[k], velocityAmount * (1f - (d / sizeSmall)));
                     }
                 }
             }
@@ -201,49 +207,52 @@ public class FluidSolver
 
     public void ClearPreviousAndAddSources(float delta)
     {
-        Array.Clear(DensityPrev);
+        Array.Clear(DyePrev);
         Array.Clear(UPrev);
         Array.Clear(VPrev);
 
-        AddArrays(DensityPrev, Source, StrideBig, 1);
-        // UPrev[IX(SourcePos.X, SourcePos.Y)] += Input.GetLastMouseScreenVelocity().X * 1.4f;
-        // VPrev[IX(SourcePos.X, SourcePos.Y)] += Input.GetLastMouseScreenVelocity().Y * 1.4f;
-        AddArrays(UPrev, SourceSmall, Stride, Input.GetLastMouseScreenVelocity().X * 0.001f);
-        AddArrays(VPrev, SourceSmall, Stride, Input.GetLastMouseScreenVelocity().Y * 0.001f);
-        Array.Clear(Source); 
-        Array.Clear(SourceSmall); 
-        // DensityPrev[IX(SourcePos.X, SourcePos.Y)] += SourceAmount;
+        AddDyeArrays(DyePrev, DyeSource, 1);
+        AddVelocityArrays(UPrev, VelocitySource, Input.GetLastMouseScreenVelocity().X * 0.001f);
+        AddVelocityArrays(VPrev, VelocitySource, Input.GetLastMouseScreenVelocity().Y * 0.001f);
+
+        Array.Clear(DyeSource); 
+        Array.Clear(VelocitySource); 
         SourceAmount = 0;
     }
 
-    public void AddArrays(float[] ar1, float[] ar2, int stride, float delta)
+    public void AddDyeArrays(V4[] ar1, V4[] ar2, float delta)
     {
-       int size = stride * stride; 
+       int size = StrideBig * StrideBig; 
+       for (int i = 0; i < size; i++) ar1[i] += delta * ar2[i];
+    }
+
+    public void AddVelocityArrays(float[] ar1, float[] ar2, float delta)
+    {
+       int size = Stride * Stride; 
        for (int i = 0; i < size; i++) ar1[i] += delta * ar2[i];
     }
 
     public void VelocityStep(float visc, float delta)
     {
-        AddArrays(U, UPrev, Stride, delta);
-        AddArrays(V, VPrev, Stride, delta);
+        AddVelocityArrays(U, UPrev, delta);
+        AddVelocityArrays(V, VPrev, delta);
 
-        SetBoundary(BoundaryKind.Vertical, U, N);
-        SetBoundary(BoundaryKind.Horizontal, V, N);
+        SetBoundaryVelocity(BoundaryKind.Vertical, U, N);
+        SetBoundaryVelocity(BoundaryKind.Horizontal, V, N);
         CalculateCurl(N, CurlStrength, delta);
 
         (U, UPrev) = (UPrev, U);
-        Diffuse(BoundaryKind.Vertical, U, UPrev, visc, N, delta);
+        DiffuseVelocity(BoundaryKind.Vertical, U, UPrev, visc, N, delta);
         (V, VPrev) = (VPrev, V);
-        Diffuse(BoundaryKind.Horizontal, V, VPrev, visc, N, delta);
+        DiffuseVelocity(BoundaryKind.Horizontal, V, VPrev, visc, N, delta);
         Project(N);
         (U, UPrev) = (UPrev, U);
         (V, VPrev) = (VPrev, V);
-        Advect(BoundaryKind.Vertical, U, UPrev, UPrev, VPrev, N, delta);
-        Advect(BoundaryKind.Horizontal, V, VPrev, UPrev, VPrev, N, delta);
+        AdvectVelocity(BoundaryKind.Vertical, U, UPrev, UPrev, VPrev, N, delta);
+        AdvectVelocity(BoundaryKind.Horizontal, V, VPrev, UPrev, VPrev, N, delta);
         Project(N);
 
         float damping = MathF.Exp(-VelocityDamping * delta);
-
         for (int i = 0; i < U.Length; i++)
         {
             U[i] *= damping;
@@ -254,21 +263,20 @@ public class FluidSolver
 
     public void DensityStep(float diff, float delta)
     {
-        AddArrays(Density, DensityPrev, StrideBig, delta);
-        (DensityPrev, Density) = (Density, DensityPrev);
-        DiffuseB(0, Density, DensityPrev, diff, NBig, delta);
-        (DensityPrev, Density) = (Density, DensityPrev);
-        AdvectDens(0, Density, DensityPrev, U, V, NBig, delta);
+        AddDyeArrays(Dye, DyePrev, delta);
+        (DyePrev, Dye) = (Dye, DyePrev);
+        DiffuseDye(0, Dye, DyePrev, diff, NBig, delta);
+        (DyePrev, Dye) = (Dye, DyePrev);
+        AdvectDye(0, Dye, DyePrev, U, V, NBig, delta);
 
         float damping = MathF.Exp(-DensityDamping * delta);
-
-        for (int i = 0; i < Density.Length; i++)
+        for (int i = 0; i < Dye.Length; i++)
         {
-            Density[i] *= damping;
+            Dye[i] *= damping;
         }
     }
 
-    public void Diffuse(BoundaryKind b, float[] ar, float[] arPrev, float diff, int n, float delta, float steps = DiffuseSteps)
+    public void DiffuseVelocity(BoundaryKind b, float[] ar, float[] arPrev, float diff, int n, float delta, float steps = DiffuseSteps)
     {
         arPrev.CopyTo(ar, 0);
         float a = delta * diff * n * n;
@@ -279,15 +287,15 @@ public class FluidSolver
             {
                 for (int j = 1; j <= n; j++)
                 {
-                    ar[IX(i, j)] = (arPrev[IX(i, j)] + a * (ar[IX(i-1, j)] + ar[IX(i+1, j)] +
-                                                            ar[IX(i, j-1)] + ar[IX(i, j+1)])) / (1 + 4 * a);
+                    ar[IXV(i, j)] = (arPrev[IXV(i, j)] + a * (ar[IXV(i-1, j)] + ar[IXV(i+1, j)] +
+                                                            ar[IXV(i, j-1)] + ar[IXV(i, j+1)])) / (1 + 4 * a);
                 }
             }
-            SetBoundary(b, ar, n);
+            SetBoundaryVelocity(b, ar, n);
         }
     }
 
-    public void DiffuseB(BoundaryKind b, float[] ar, float[] arPrev, float diff, int n, float delta, float steps = DiffuseSteps)
+    public void DiffuseDye(BoundaryKind b, V4[] ar, V4[] arPrev, float diff, int n, float delta, float steps = DiffuseSteps)
     {
         arPrev.CopyTo(ar, 0);
         float a = delta * diff * n * n;
@@ -298,11 +306,11 @@ public class FluidSolver
             {
                 for (int j = 1; j <= n; j++)
                 {
-                    ar[IXB(i, j)] = (arPrev[IXB(i, j)] + a * (ar[IXB(i-1, j)] + ar[IXB(i+1, j)] +
-                                                            ar[IXB(i, j-1)] + ar[IXB(i, j+1)])) / (1 + 4 * a);
+                    ar[IXD(i, j)] = (arPrev[IXD(i, j)] + a * (ar[IXD(i-1, j)] + ar[IXD(i+1, j)] +
+                                                            ar[IXD(i, j-1)] + ar[IXD(i, j+1)])) / (1 + 4 * a);
                 }
             }
-            SetBoundaryB(b, ar, n);
+            SetBoundaryDye(b, ar, n);
         }
     }
 
@@ -316,11 +324,11 @@ public class FluidSolver
         int y2 = y1 + 1;
         float a2 = where.Y - y1;
 
-        float f1 = (1f - a1) * ar[IX(x1, y1)]
-                + a1 * ar[IX(x2, y1)];
+        float f1 = (1f - a1) * ar[IXV(x1, y1)]
+                + a1 * ar[IXV(x2, y1)];
 
-        float f2 = (1f - a1) * ar[IX(x1, y2)]
-                + a1 * ar[IX(x2, y2)];
+        float f2 = (1f - a1) * ar[IXV(x1, y2)]
+                + a1 * ar[IXV(x2, y2)];
 
         return (1f - a2) * f1 + a2 * f2;
     }
@@ -333,21 +341,21 @@ public class FluidSolver
         int y1 = (int)MathF.Floor(size * where.Y);
         int y2 = (int)MathF.Ceiling(size * where.Y);
         float a2 = size * where.Y - y1;
-        float f1 = (1f - a1) * ar[IX(x1, y1)] + a1 * ar[IX(x2, y1)];
-        float f2 = (1f - a1) * ar[IX(x1, y2)] + a1 * ar[IX(x2, y2)];
+        float f1 = (1f - a1) * ar[IXV(x1, y1)] + a1 * ar[IXV(x2, y1)];
+        float f2 = (1f - a1) * ar[IXV(x1, y2)] + a1 * ar[IXV(x2, y2)];
         // if (GD.Randf() < 0.01) GD.Print(f1 + "  s  " + f2);
         return (1f - a2) * f1 + a2 * f2;
     }
 
-    public void Advect(BoundaryKind b, float[] d, float[] dPrev, float[] u, float[] v, int n, float delta)
+    public void AdvectVelocity(BoundaryKind b, float[] d, float[] dPrev, float[] u, float[] v, int n, float delta)
     {
         float dt0 = delta * n;
         for (int i = 1; i <= n; i++)
         {
             for (int j = 1; j <= n; j++)
             {
-                float x = i - dt0 * u[IX(i, j)];
-                float y = j - dt0 * v[IX(i, j)];
+                float x = i - dt0 * u[IXV(i, j)];
+                float y = j - dt0 * v[IXV(i, j)];
                 x = MathF.Min(n + 0.5f, MathF.Max(0.5f, x));
                 y = MathF.Min(n + 0.5f, MathF.Max(0.5f, y));
                 int i0 = (int)x;
@@ -360,14 +368,14 @@ public class FluidSolver
                 float t1 = y - j0;
                 float t0 = 1 - t1;
 
-                d[IX(i, j)] = s0 * (t0 * dPrev[IX(i0, j0)] + t1 * dPrev[IX(i0, j1)]) +
-                              s1 * (t0 * dPrev[IX(i1, j0)] + t1 * dPrev[IX(i1, j1)]);
+                d[IXV(i, j)] = s0 * (t0 * dPrev[IXV(i0, j0)] + t1 * dPrev[IXV(i0, j1)]) +
+                              s1 * (t0 * dPrev[IXV(i1, j0)] + t1 * dPrev[IXV(i1, j1)]);
             }
         }
-        SetBoundary(b, d, n);
+        SetBoundaryVelocity(b, d, n);
     }
 
-    public void AdvectDens(BoundaryKind b, float[] d, float[] dPrev, float[] u, float[] v, int n, float delta)
+    public void AdvectDye(BoundaryKind b, V4[] d, V4[] dPrev, float[] u, float[] v, int n, float delta)
     {
         float dt0 = delta * n;
         float scale = (float)N / n;
@@ -397,11 +405,11 @@ public class FluidSolver
                 float t1 = y - j0;
                 float t0 = 1 - t1;
 
-                d[IXB(i, j)] = s0 * (t0 * dPrev[IXB(i0, j0)] + t1 * dPrev[IXB(i0, j1)]) +
-                              s1 * (t0 * dPrev[IXB(i1, j0)] + t1 * dPrev[IXB(i1, j1)]);
+                d[IXD(i, j)] = s0 * (t0 * dPrev[IXD(i0, j0)] + t1 * dPrev[IXD(i0, j1)]) +
+                              s1 * (t0 * dPrev[IXD(i1, j0)] + t1 * dPrev[IXD(i1, j1)]);
             }
         }
-        SetBoundaryB(b, d, n);
+        SetBoundaryDye(b, d, n);
     }
 
     public enum BoundaryKind
@@ -411,34 +419,34 @@ public class FluidSolver
         Horizontal,
     }
 
-    public void SetBoundary(BoundaryKind b, float[] ar, int n)
+    public void SetBoundaryVelocity(BoundaryKind b, float[] ar, int n)
     {
         for (int i = 1; i <= n; i++)
         {
-            ar[IX(0, i)]   = b == BoundaryKind.Vertical ? -ar[IX(1, i)] : ar[IX(1, i)];
-            ar[IX(n+1, i)] = b == BoundaryKind.Vertical ? -ar[IX(n, i)] : ar[IX(n, i)];
-            ar[IX(i, 0)]   = b == BoundaryKind.Horizontal   ? -ar[IX(i, 1)] : ar[IX(i, 1)];
-            ar[IX(i, n+1)] = b == BoundaryKind.Horizontal   ? -ar[IX(i, n)] : ar[IX(i, n)];
+            ar[IXV(0, i)]   = b == BoundaryKind.Vertical ? -ar[IXV(1, i)] : ar[IXV(1, i)];
+            ar[IXV(n+1, i)] = b == BoundaryKind.Vertical ? -ar[IXV(n, i)] : ar[IXV(n, i)];
+            ar[IXV(i, 0)]   = b == BoundaryKind.Horizontal   ? -ar[IXV(i, 1)] : ar[IXV(i, 1)];
+            ar[IXV(i, n+1)] = b == BoundaryKind.Horizontal   ? -ar[IXV(i, n)] : ar[IXV(i, n)];
         }
-        ar[IX(0, 0)]     = 0.5f * (ar[IX(1, 0)]   + ar[IX(0, 1)]);
-        ar[IX(0, n+1)]   = 0.5f * (ar[IX(1, n+1)] + ar[IX(0, n)]);
-        ar[IX(n+1, 0)]   = 0.5f * (ar[IX(n, 0)]   + ar[IX(n+1, 1)]);
-        ar[IX(n+1, n+1)] = 0.5f * (ar[IX(n, n+1)] + ar[IX(n+1, n)]);
+        ar[IXV(0, 0)]     = 0.5f * (ar[IXV(1, 0)]   + ar[IXV(0, 1)]);
+        ar[IXV(0, n+1)]   = 0.5f * (ar[IXV(1, n+1)] + ar[IXV(0, n)]);
+        ar[IXV(n+1, 0)]   = 0.5f * (ar[IXV(n, 0)]   + ar[IXV(n+1, 1)]);
+        ar[IXV(n+1, n+1)] = 0.5f * (ar[IXV(n, n+1)] + ar[IXV(n+1, n)]);
     }
 
-    public void SetBoundaryB(BoundaryKind b, float[] ar, int n)
+    public void SetBoundaryDye(BoundaryKind b, V4[] ar, int n)
     {
         for (int i = 1; i <= n; i++)
         {
-            ar[IXB(0, i)]   = b == BoundaryKind.Vertical ? -ar[IXB(1, i)] : ar[IXB(1, i)];
-            ar[IXB(n+1, i)] = b == BoundaryKind.Vertical ? -ar[IXB(n, i)] : ar[IXB(n, i)];
-            ar[IXB(i, 0)]   = b == BoundaryKind.Horizontal   ? -ar[IXB(i, 1)] : ar[IXB(i, 1)];
-            ar[IXB(i, n+1)] = b == BoundaryKind.Horizontal   ? -ar[IXB(i, n)] : ar[IXB(i, n)];
+            ar[IXD(0, i)]   = b == BoundaryKind.Vertical ? -ar[IXD(1, i)] : ar[IXD(1, i)];
+            ar[IXD(n+1, i)] = b == BoundaryKind.Vertical ? -ar[IXD(n, i)] : ar[IXD(n, i)];
+            ar[IXD(i, 0)]   = b == BoundaryKind.Horizontal   ? -ar[IXD(i, 1)] : ar[IXD(i, 1)];
+            ar[IXD(i, n+1)] = b == BoundaryKind.Horizontal   ? -ar[IXD(i, n)] : ar[IXD(i, n)];
         }
-        ar[IXB(0, 0)]     = 0.5f * (ar[IXB(1, 0)]   + ar[IXB(0, 1)]);
-        ar[IXB(0, n+1)]   = 0.5f * (ar[IXB(1, n+1)] + ar[IXB(0, n)]);
-        ar[IXB(n+1, 0)]   = 0.5f * (ar[IXB(n, 0)]   + ar[IXB(n+1, 1)]);
-        ar[IXB(n+1, n+1)] = 0.5f * (ar[IXB(n, n+1)] + ar[IXB(n+1, n)]);
+        ar[IXD(0, 0)]     = 0.5f * (ar[IXD(1, 0)]   + ar[IXD(0, 1)]);
+        ar[IXD(0, n+1)]   = 0.5f * (ar[IXD(1, n+1)] + ar[IXD(0, n)]);
+        ar[IXD(n+1, 0)]   = 0.5f * (ar[IXD(n, 0)]   + ar[IXD(n+1, 1)]);
+        ar[IXD(n+1, n+1)] = 0.5f * (ar[IXD(n, n+1)] + ar[IXD(n+1, n)]);
     }
 
     public void CalculateCurl(int n, float strength, float delta)
@@ -447,20 +455,20 @@ public class FluidSolver
         {
             for (int j = 1; j <= n; j++)
             {
-                Curl[IX(i, j)] = 0.5f * ((V[IX(i+1, j)] - V[IX(i-1, j)]) - (U[IX(i, j+1)] - U[IX(i, j-1)]));
+                Curl[IXV(i, j)] = 0.5f * ((V[IXV(i+1, j)] - V[IXV(i-1, j)]) - (U[IXV(i, j+1)] - U[IXV(i, j-1)]));
             }
         }
-        SetBoundary(BoundaryKind.None, Curl, n);
+        SetBoundaryVelocity(BoundaryKind.None, Curl, n);
         for (int i = 1; i <= n; i++)
         {
             for (int j = 1; j <= n; j++)
             {
-                V2 gradient = 0.5f * new V2(MathF.Abs(Curl[IX(i+1, j)]) - MathF.Abs(Curl[IX(i-1, j)]), MathF.Abs(Curl[IX(i, j+1)]) - MathF.Abs(Curl[IX(i, j-1)]));
+                V2 gradient = 0.5f * new V2(MathF.Abs(Curl[IXV(i+1, j)]) - MathF.Abs(Curl[IXV(i-1, j)]), MathF.Abs(Curl[IXV(i, j+1)]) - MathF.Abs(Curl[IXV(i, j-1)]));
                 gradient /= gradient.Length() + 0.0001f;
                 V2 tangent = new V2(gradient.Y, -gradient.X);
-                V2 force = tangent * Curl[IX(i, j)] * strength; 
-                U[IX(i, j)] += force.X * delta; 
-                V[IX(i, j)] += force.Y * delta; 
+                V2 force = tangent * Curl[IXV(i, j)] * strength; 
+                U[IXV(i, j)] += force.X * delta; 
+                V[IXV(i, j)] += force.Y * delta; 
             }
         }
     }
@@ -472,13 +480,13 @@ public class FluidSolver
         {
             for (int j = 1; j <= n; j++)
             {
-                VPrev[IX(i, j)] = -0.5f * h * (U[IX(i+1, j)] - U[IX(i-1, j)] +
-                                             V[IX(i, j+1)] - V[IX(i, j-1)]);
-                UPrev[IX(i, j)] = 0;
+                VPrev[IXV(i, j)] = -0.5f * h * (U[IXV(i+1, j)] - U[IXV(i-1, j)] +
+                                             V[IXV(i, j+1)] - V[IXV(i, j-1)]);
+                UPrev[IXV(i, j)] = 0;
             }
         }
-       SetBoundary(BoundaryKind.None, VPrev, n);
-       SetBoundary(BoundaryKind.None, UPrev, n);
+       SetBoundaryVelocity(BoundaryKind.None, VPrev, n);
+       SetBoundaryVelocity(BoundaryKind.None, UPrev, n);
 
         for (int k = 0; k < steps; k++)
         {
@@ -488,22 +496,22 @@ public class FluidSolver
                 {
                     // UPrev[IX(i, j)] = (VPrev[IX(i, j)] + UPrev[IX(i-1, j)] + UPrev[IX(i+1, j)] +
                     //                UPrev[IX(i, j-1)] + UPrev[IX(i, j+1)]) / 4.0f;
-                    UPrev[IX(i, j)] += 1.78f * (((VPrev[IX(i, j)] + UPrev[IX(i-1, j)] + UPrev[IX(i+1, j)] +
-                                   UPrev[IX(i, j-1)] + UPrev[IX(i, j+1)]) / 4.0f) - UPrev[IX(i, j)]);
+                    UPrev[IXV(i, j)] += 1.78f * (((VPrev[IXV(i, j)] + UPrev[IXV(i-1, j)] + UPrev[IXV(i+1, j)] +
+                                   UPrev[IXV(i, j-1)] + UPrev[IXV(i, j+1)]) / 4.0f) - UPrev[IXV(i, j)]);
                 }
             }
-            SetBoundary(BoundaryKind.None, UPrev, n);
+            SetBoundaryVelocity(BoundaryKind.None, UPrev, n);
         }
         for (int i = 1; i <= n; i++)
         {
             for (int j = 1; j <= n; j++)
             {
-                U[IX(i, j)] -= 0.5f * (UPrev[IX(i+1, j)] - UPrev[IX(i-1, j)]) / h;
-                V[IX(i, j)] -= 0.5f * (UPrev[IX(i, j+1)] - UPrev[IX(i, j-1)]) / h;
+                U[IXV(i, j)] -= 0.5f * (UPrev[IXV(i+1, j)] - UPrev[IXV(i-1, j)]) / h;
+                V[IXV(i, j)] -= 0.5f * (UPrev[IXV(i, j+1)] - UPrev[IXV(i, j-1)]) / h;
             }
         }        
-        SetBoundary(BoundaryKind.Vertical, U, n);
-        SetBoundary(BoundaryKind.Horizontal, V, n);
+        SetBoundaryVelocity(BoundaryKind.Vertical, U, n);
+        SetBoundaryVelocity(BoundaryKind.Horizontal, V, n);
     }
 
 
