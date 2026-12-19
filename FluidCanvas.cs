@@ -25,6 +25,7 @@ public partial class FluidCanvas : Node2D
 
         solver.Solve((float)delta);
         renderer.Render(solver.Density);
+        // test
     }
 
     public override void _PhysicsProcess(double delta)
