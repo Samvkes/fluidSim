@@ -23,10 +23,10 @@ shader = ExtResource("3_q2i8t")
 shader_parameter/absorption = 2.0
 
 [sub_resource type="PlaceholderTexture2D" id="PlaceholderTexture2D_btqsq"]
-size = Vector2(400, 400)
+size = Vector2(600, 600)
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_cknd2"]
-size = Vector2(400, 400)
+size = Vector2(600, 600)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_q2i8t"]
 bg_color = Color(0, 0, 0, 1)
@@ -49,7 +49,7 @@ process_material = SubResource("ShaderMaterial_cknd2")
 [node name="FluidRenderer" type="Sprite2D" parent="." unique_id=288296927]
 material = SubResource("ShaderMaterial_oupem")
 position = Vector2(967.00006, 796)
-scale = Vector2(3.81, 3.81)
+scale = Vector2(2.64, 2.64)
 texture = SubResource("PlaceholderTexture2D_btqsq")
 script = ExtResource("2_oupem")
 

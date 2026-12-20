@@ -5,49 +5,67 @@ namespace FluidTest;
 
 public partial class FluidRenderer : Sprite2D
 {
-    private Image _image;
-    private ImageTexture _texture;
-    private byte[] _buffer;
+    private Image _dyeImage;
+    private ImageTexture _dyeTexture;
+    private Image _velocityImage;
+    private ImageTexture _velocityTexture;
+    byte[] _dyeBuffer;
+    byte[] _velocityBuffer;
 
-    private int _size;
+    private int _dyeSize;
+    private int _velocitySize;
 
-    public void Initialize(int size)
+    public void Initialize(int dyeSize, int velocitySize)
     {
-        _size = size;
+        _dyeSize = dyeSize;
+        _velocitySize = velocitySize;
 
-        _buffer = new byte[size * size * (sizeof(float) * 4)];
+        _dyeBuffer = new byte[dyeSize * dyeSize * (sizeof(float) * 4)];
+        _velocityBuffer = new byte[velocitySize * velocitySize * (sizeof(float) * 2)];
 
-        _image = Image.CreateFromData(
-            size, size,
+        _dyeImage = Image.CreateFromData(
+            dyeSize, dyeSize,
             false,
             Image.Format.Rgbaf,
-            _buffer
+            _dyeBuffer
         );
 
-        _texture = ImageTexture.CreateFromImage(_image);
+        _velocityImage = Image.CreateFromData(
+            velocitySize, velocitySize,
+            false,
+            Image.Format.Rgf,
+            _velocityBuffer
+        );
 
-        Texture = _texture;
+        _dyeTexture = ImageTexture.CreateFromImage(_dyeImage);
+        _velocityTexture = ImageTexture.CreateFromImage(_velocityImage);
+
+        Texture = _velocityTexture;
         TextureFilter = TextureFilterEnum.Linear;
     }
 
-    public void Render(V4[] dye)
+    public void Render(V4[] dye, V2[] velocity)
     {
-        MemoryMarshal.AsBytes(dye.AsSpan()).CopyTo(_buffer);
+        MemoryMarshal.AsBytes(dye.AsSpan()).CopyTo(_dyeBuffer);
+        MemoryMarshal.AsBytes(velocity.AsSpan()).CopyTo(_velocityBuffer);
 
-        // Buffer.BlockCopy(
-        //     dye, 0,
-        //     _buffer, 0,
-        //     _buffer.Length
-        // );
-
-        _image.SetData(
-            _size, _size,
+        _dyeImage.SetData(
+            _dyeSize, _dyeSize,
             false,
             Image.Format.Rgbaf,
-            _buffer
+            _dyeBuffer
         );
 
-        _texture.Update(_image);
+        _dyeTexture.Update(_dyeImage);
+
+        _velocityImage.SetData(
+            _velocitySize, _velocitySize,
+            false,
+            Image.Format.Rgf,
+            _velocityBuffer
+        );
+
+        _velocityTexture.Update(_velocityImage);
     }
 
     public Vector2 Size()
@@ -57,7 +75,7 @@ public partial class FluidRenderer : Sprite2D
 
     public Point MouseCoord()
     {
-        Vector2 v = (((GetGlobalMousePosition() - Position) + (Size() / 2)) / Size()) * _size;
+        Vector2 v = (((GetGlobalMousePosition() - Position) + (Size() / 2)) / Size()) * _dyeSize;
         return new Point((int)v.X, (int)v.Y);
     }
 }
