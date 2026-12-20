@@ -40,7 +40,7 @@ public partial class FluidRenderer : Sprite2D
         _dyeTexture = ImageTexture.CreateFromImage(_dyeImage);
         _velocityTexture = ImageTexture.CreateFromImage(_velocityImage);
 
-        Texture = _velocityTexture;
+        Texture = _dyeTexture;
         TextureFilter = TextureFilterEnum.Linear;
     }
 
